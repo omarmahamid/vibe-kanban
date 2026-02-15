@@ -127,10 +127,10 @@ impl Task {
     pub fn to_prompt(&self) -> String {
         let base_prompt =
             if let Some(description) = self.description.as_ref().filter(|d| !d.trim().is_empty()) {
-            format!("{}\n\n{}", &self.title, description)
-        } else {
-            self.title.clone()
-        };
+                format!("{}\n\n{}", &self.title, description)
+            } else {
+                self.title.clone()
+            };
 
         self.apply_execution_mode_to_prompt(&base_prompt)
     }
