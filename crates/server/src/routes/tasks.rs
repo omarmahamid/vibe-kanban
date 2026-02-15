@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use anyhow;
 use axum::{
@@ -15,7 +15,7 @@ use axum::{
 use db::models::{
     image::TaskImage,
     repo::{Repo, RepoError},
-    task::{CreateTask, Task, TaskWithAttemptStatus, UpdateTask},
+    task::{CreateTask, Task, TaskStatus, TaskWithAttemptStatus, UpdateTask},
     workspace::{CreateWorkspace, Workspace},
     workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo},
 };
@@ -23,6 +23,7 @@ use deployment::Deployment;
 use executors::profile::ExecutorProfileId;
 use futures_util::{SinkExt, StreamExt, TryStreamExt};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use services::services::{
     container::ContainerService, image::ImageService, remote_client::RemoteClient,
     workspace_manager::WorkspaceManager,
@@ -40,6 +41,114 @@ use crate::{
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TaskQuery {
     pub project_id: Uuid,
+}
+
+const DEFAULT_AZURE_OPENAI_API_4_VERSION: &str = "2024-12-01-preview";
+
+#[derive(Debug, Deserialize)]
+pub struct JudgeTaskRequest {
+    pub expected_answer: String,
+    #[serde(default)]
+    pub acp_answer: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JudgeVerdict {
+    Pass,
+    Fail,
+    NeedsReview,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct JudgeTaskResponse {
+    pub verdict: JudgeVerdict,
+    pub score: u8,
+    pub summary: String,
+    pub matched_points: Vec<String>,
+    pub missing_points: Vec<String>,
+    pub incorrect_points: Vec<String>,
+    pub expected_answer: String,
+    pub acp_answer: String,
+    pub model: String,
+}
+
+#[derive(Debug)]
+struct AzureOpenAiJudgeConfig {
+    api_key: String,
+    endpoint: String,
+    api_version: String,
+    deployment_name: String,
+}
+
+impl AzureOpenAiJudgeConfig {
+    fn from_env() -> Result<Self, ApiError> {
+        let api_key = required_env("AZURE_OPENAI_API_4_KEY")?;
+        let endpoint = required_env("AZURE_OPENAI_4_ENDPOINT")?;
+        let deployment_name = required_env("AZURE_OPENAI_DEPLOYMENT_4_NAME")?;
+        let api_version = std::env::var("AZURE_OPENAI_API_4_VERSION")
+            .ok()
+            .and_then(|value| {
+                let trimmed = value.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                }
+            })
+            .unwrap_or_else(|| DEFAULT_AZURE_OPENAI_API_4_VERSION.to_string());
+
+        Ok(Self {
+            api_key,
+            endpoint,
+            api_version,
+            deployment_name,
+        })
+    }
+
+    fn request_url(&self) -> String {
+        format!(
+            "{}/openai/deployments/{}/chat/completions?api-version={}",
+            self.endpoint.trim_end_matches('/'),
+            self.deployment_name,
+            self.api_version
+        )
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct AzureChatCompletionsRequest<'a> {
+    messages: Vec<AzureChatMessage<'a>>,
+    temperature: f32,
+    max_tokens: u16,
+    response_format: AzureResponseFormat<'a>,
+}
+
+#[derive(Debug, Serialize)]
+struct AzureChatMessage<'a> {
+    role: &'a str,
+    content: &'a str,
+}
+
+#[derive(Debug, Serialize)]
+struct AzureResponseFormat<'a> {
+    #[serde(rename = "type")]
+    format_type: &'a str,
+}
+
+#[derive(Debug, Deserialize)]
+struct AzureChatCompletionsResponse {
+    choices: Vec<AzureChatChoice>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AzureChatChoice {
+    message: AzureChatResponseMessage,
+}
+
+#[derive(Debug, Deserialize)]
+struct AzureChatResponseMessage {
+    content: Value,
 }
 
 pub async fn get_tasks(
@@ -105,6 +214,342 @@ pub async fn get_task(
     State(_deployment): State<DeploymentImpl>,
 ) -> Result<ResponseJson<ApiResponse<Task>>, ApiError> {
     Ok(ResponseJson(ApiResponse::success(task)))
+}
+
+fn required_env(name: &str) -> Result<String, ApiError> {
+    match std::env::var(name) {
+        Ok(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                Err(ApiError::BadRequest(format!(
+                    "LLM judge is not configured. Environment variable '{}' is empty.",
+                    name
+                )))
+            } else {
+                Ok(trimmed.to_string())
+            }
+        }
+        Err(_) => Err(ApiError::BadRequest(format!(
+            "LLM judge is not configured. Missing environment variable '{}'.",
+            name
+        ))),
+    }
+}
+
+fn parse_judge_verdict(value: Option<&str>) -> JudgeVerdict {
+    let normalized = value.unwrap_or_default().trim().to_lowercase();
+    match normalized.as_str() {
+        "pass" | "passed" => JudgeVerdict::Pass,
+        "fail" | "failed" => JudgeVerdict::Fail,
+        _ => JudgeVerdict::NeedsReview,
+    }
+}
+
+fn parse_judge_score(value: Option<&Value>, fallback: &JudgeVerdict) -> u8 {
+    let fallback_score = match fallback {
+        JudgeVerdict::Pass => 100,
+        JudgeVerdict::Fail => 0,
+        JudgeVerdict::NeedsReview => 50,
+    };
+
+    let score = match value {
+        Some(Value::Number(number)) => number.as_f64(),
+        Some(Value::String(text)) => text.trim().parse::<f64>().ok(),
+        _ => None,
+    };
+
+    score
+        .map(|s| s.clamp(0.0, 100.0).round() as u8)
+        .unwrap_or(fallback_score)
+}
+
+fn parse_string_array(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+}
+
+fn extract_json_object(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    if trimmed.starts_with("```") {
+        let mut lines = trimmed.lines();
+        let _ = lines.next();
+        let fenced_payload = lines
+            .take_while(|line| !line.trim_start().starts_with("```"))
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        let fenced_payload = fenced_payload.trim();
+        if !fenced_payload.is_empty() {
+            return Some(fenced_payload.to_string());
+        }
+    }
+
+    let start = trimmed.find('{')?;
+    let end = trimmed.rfind('}')?;
+    if end < start {
+        return None;
+    }
+
+    Some(trimmed[start..=end].to_string())
+}
+
+fn extract_content_from_message(content: &Value) -> Option<String> {
+    match content {
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        }
+        Value::Array(parts) => {
+            let text_parts = parts
+                .iter()
+                .filter_map(|part| {
+                    part.get("text")
+                        .and_then(Value::as_str)
+                        .or_else(|| part.get("content").and_then(Value::as_str))
+                })
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>();
+
+            if text_parts.is_empty() {
+                None
+            } else {
+                Some(text_parts.join("\n"))
+            }
+        }
+        _ => None,
+    }
+}
+
+async fn latest_acp_summary_for_task(
+    deployment: &DeploymentImpl,
+    task_id: Uuid,
+) -> Result<Option<String>, ApiError> {
+    let query = r#"
+        SELECT cat.summary
+        FROM coding_agent_turns cat
+        JOIN execution_processes ep ON ep.id = cat.execution_process_id
+        JOIN sessions s ON s.id = ep.session_id
+        JOIN workspaces w ON w.id = s.workspace_id
+        WHERE w.task_id = ?
+          AND ep.run_reason = 'codingagent'
+          AND ep.dropped = FALSE
+          AND cat.summary IS NOT NULL
+          AND trim(cat.summary) <> ''
+        ORDER BY ep.created_at DESC
+        LIMIT 1
+    "#;
+
+    let summary = sqlx::query_scalar::<_, String>(query)
+        .bind(task_id)
+        .fetch_optional(&deployment.db().pool)
+        .await?;
+
+    Ok(summary.and_then(|text| {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    }))
+}
+
+async fn call_llm_judge(
+    task: &Task,
+    expected_answer: &str,
+    acp_answer: &str,
+) -> Result<JudgeTaskResponse, ApiError> {
+    let config = AzureOpenAiJudgeConfig::from_env()?;
+
+    let system_prompt = r#"You are an impartial software-delivery judge.
+Compare the expected answer against the ACP answer and decide if ACP satisfied the ticket.
+Return JSON only (no markdown fences) with:
+{
+  "verdict": "pass" | "fail" | "needs_review",
+  "score": number from 0 to 100,
+  "summary": short explanation,
+  "matched_points": string[],
+  "missing_points": string[],
+  "incorrect_points": string[]
+}"#;
+
+    let task_description = task.description.as_deref().unwrap_or("(none)");
+    let user_prompt = format!(
+        "Task title:\n{}\n\nTask description:\n{}\n\nExpected answer:\n{}\n\nACP answer:\n{}\n\nJudge strictly against the expected answer.",
+        task.title, task_description, expected_answer, acp_answer
+    );
+
+    let payload = AzureChatCompletionsRequest {
+        messages: vec![
+            AzureChatMessage {
+                role: "system",
+                content: system_prompt,
+            },
+            AzureChatMessage {
+                role: "user",
+                content: &user_prompt,
+            },
+        ],
+        temperature: 0.0,
+        max_tokens: 900,
+        response_format: AzureResponseFormat {
+            format_type: "json_object",
+        },
+    };
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(45))
+        .build()
+        .map_err(|_| {
+            ApiError::BadRequest("Failed to initialize LLM judge HTTP client".to_string())
+        })?;
+
+    let response = client
+        .post(config.request_url())
+        .header("api-key", &config.api_key)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|err| {
+            tracing::warn!("LLM judge request failed: {}", err);
+            ApiError::BadRequest("Failed to call Azure OpenAI for LLM judge".to_string())
+        })?;
+
+    if !response.status().is_success() {
+        let status = response.status();
+        let body = response
+            .text()
+            .await
+            .unwrap_or_else(|_| "No response body".to_string());
+        tracing::warn!("LLM judge failed with status {} and body {}", status, body);
+        return Err(ApiError::BadRequest(format!(
+            "LLM judge request failed with status {}.",
+            status
+        )));
+    }
+
+    let response_json = response
+        .json::<AzureChatCompletionsResponse>()
+        .await
+        .map_err(|_| ApiError::BadRequest("Invalid response from LLM judge model".to_string()))?;
+
+    let raw_content = response_json
+        .choices
+        .first()
+        .and_then(|choice| extract_content_from_message(&choice.message.content))
+        .ok_or_else(|| ApiError::BadRequest("LLM judge returned no content".to_string()))?;
+
+    let json_payload = extract_json_object(&raw_content).ok_or_else(|| {
+        ApiError::BadRequest("LLM judge returned malformed JSON content".to_string())
+    })?;
+
+    let parsed: Value = serde_json::from_str(&json_payload)
+        .map_err(|_| ApiError::BadRequest("LLM judge returned invalid JSON payload".to_string()))?;
+
+    let verdict = parse_judge_verdict(parsed.get("verdict").and_then(Value::as_str));
+    let score = parse_judge_score(parsed.get("score"), &verdict);
+    let summary = parsed
+        .get("summary")
+        .and_then(Value::as_str)
+        .or_else(|| parsed.get("reasoning").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .unwrap_or("No summary returned by judge")
+        .to_string();
+    let matched_points = parse_string_array(
+        parsed
+            .get("matched_points")
+            .or_else(|| parsed.get("matches")),
+    );
+    let missing_points = parse_string_array(
+        parsed
+            .get("missing_points")
+            .or_else(|| parsed.get("missing")),
+    );
+    let incorrect_points = parse_string_array(
+        parsed
+            .get("incorrect_points")
+            .or_else(|| parsed.get("issues"))
+            .or_else(|| parsed.get("problems")),
+    );
+
+    Ok(JudgeTaskResponse {
+        verdict,
+        score,
+        summary,
+        matched_points,
+        missing_points,
+        incorrect_points,
+        expected_answer: expected_answer.to_string(),
+        acp_answer: acp_answer.to_string(),
+        model: config.deployment_name,
+    })
+}
+
+pub async fn judge_task_with_llm(
+    Extension(task): Extension<Task>,
+    State(deployment): State<DeploymentImpl>,
+    Json(payload): Json<JudgeTaskRequest>,
+) -> Result<ResponseJson<ApiResponse<JudgeTaskResponse>>, ApiError> {
+    if !matches!(task.status, TaskStatus::InReview | TaskStatus::Done) {
+        return Err(ApiError::BadRequest(
+            "LLM judge is only available for tasks in In Review or Done status.".to_string(),
+        ));
+    }
+
+    let expected_answer = payload.expected_answer.trim().to_string();
+    if expected_answer.is_empty() {
+        return Err(ApiError::BadRequest(
+            "Expected answer is required for LLM judge.".to_string(),
+        ));
+    }
+
+    let acp_answer = if let Some(acp_answer) = payload.acp_answer {
+        let trimmed = acp_answer.trim().to_string();
+        if trimmed.is_empty() {
+            latest_acp_summary_for_task(&deployment, task.id)
+                .await?
+                .ok_or_else(|| {
+                    ApiError::BadRequest(
+                        "ACP answer is empty and no ACP summary was found for this task."
+                            .to_string(),
+                    )
+                })?
+        } else {
+            trimmed
+        }
+    } else {
+        latest_acp_summary_for_task(&deployment, task.id)
+            .await?
+            .ok_or_else(|| {
+                ApiError::BadRequest(
+                    "ACP answer is required. Provide it manually, or run ACP at least once for this task."
+                        .to_string(),
+                )
+            })?
+    };
+
+    let response = call_llm_judge(&task, &expected_answer, &acp_answer).await?;
+    Ok(ResponseJson(ApiResponse::success(response)))
 }
 
 pub async fn create_task(
@@ -526,6 +971,7 @@ pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
 
     let task_id_router = Router::new()
         .route("/", get(get_task))
+        .route("/llm-judge", post(judge_task_with_llm))
         .merge(task_actions_router)
         .layer(from_fn_with_state(deployment.clone(), load_task_middleware));
 

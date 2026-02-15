@@ -331,6 +331,25 @@ export const projectsApi = {
 };
 
 // Task Management APIs
+export type JudgeTaskVerdict = 'pass' | 'fail' | 'needs_review';
+
+export interface JudgeTaskWithLlmRequest {
+  expected_answer: string;
+  acp_answer?: string | null;
+}
+
+export interface JudgeTaskWithLlmResponse {
+  verdict: JudgeTaskVerdict;
+  score: number;
+  summary: string;
+  matched_points: string[];
+  missing_points: string[];
+  incorrect_points: string[];
+  expected_answer: string;
+  acp_answer: string;
+  model: string;
+}
+
 export const tasksApi = {
   getById: async (taskId: string): Promise<Task> => {
     const response = await makeRequest(`/api/tasks/${taskId}`);
@@ -368,6 +387,17 @@ export const tasksApi = {
       method: 'DELETE',
     });
     return handleApiResponse<void>(response);
+  },
+
+  judgeWithLlm: async (
+    taskId: string,
+    data: JudgeTaskWithLlmRequest
+  ): Promise<JudgeTaskWithLlmResponse> => {
+    const response = await makeRequest(`/api/tasks/${taskId}/llm-judge`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    return handleApiResponse<JudgeTaskWithLlmResponse>(response);
   },
 };
 

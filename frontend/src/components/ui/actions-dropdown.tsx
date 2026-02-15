@@ -17,6 +17,7 @@ import { ViewRelatedTasksDialog } from '@/components/dialogs/tasks/ViewRelatedTa
 import { CreateAttemptDialog } from '@/components/dialogs/tasks/CreateAttemptDialog';
 import { GitActionsDialog } from '@/components/dialogs/tasks/GitActionsDialog';
 import { EditBranchNameDialog } from '@/components/dialogs/tasks/EditBranchNameDialog';
+import { LlmJudgeDialog } from '@/components/dialogs/tasks/LlmJudgeDialog';
 import { useProject } from '@/contexts/ProjectContext';
 import { openTaskForm } from '@/lib/openTaskForm';
 
@@ -36,6 +37,7 @@ export function ActionsDropdown({ task, attempt }: ActionsDropdownProps) {
 
   const hasAttemptActions = Boolean(attempt);
   const hasTaskActions = Boolean(task);
+  const canUseLlmJudge = task?.status === 'inreview' || task?.status === 'done';
 
   const handleEdit = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -108,6 +110,12 @@ export function ActionsDropdown({ task, attempt }: ActionsDropdownProps) {
       parentTaskAttemptId: attempt.id,
       initialBaseBranch: baseBranch,
     });
+  };
+
+  const handleLlmJudge = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!task) return;
+    LlmJudgeDialog.show({ task });
   };
 
   const handleGitActions = (e: React.MouseEvent) => {
@@ -192,6 +200,11 @@ export function ActionsDropdown({ task, attempt }: ActionsDropdownProps) {
           {hasTaskActions && (
             <>
               <DropdownMenuLabel>{t('actionsMenu.task')}</DropdownMenuLabel>
+              {canUseLlmJudge && (
+                <DropdownMenuItem onClick={handleLlmJudge}>
+                  {t('actionsMenu.llmJudge', 'LLM Judge')}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem disabled={!projectId} onClick={handleEdit}>
                 {t('common:buttons.edit')}
               </DropdownMenuItem>
