@@ -31,6 +31,22 @@ type OAuthState =
   | { type: 'success'; profile: ProfileResponse }
   | { type: 'error'; message: string };
 
+function getOAuthInitErrorMessage(error: unknown): string {
+  const defaultMessage =
+    error instanceof Error ? error.message : 'Failed to initialize OAuth flow';
+  const normalized = defaultMessage.toLowerCase();
+
+  if (normalized.includes('remote client not configured')) {
+    return [
+      'Remote auth is not configured for this desktop app.',
+      'Start the remote stack, set VK_SHARED_API_BASE=http://localhost:3000,',
+      'then restart the app and try again.',
+    ].join(' ');
+  }
+
+  return defaultMessage;
+}
+
 const OAuthDialogImpl = NiceModal.create<OAuthDialogProps>(
   ({ initialProvider }) => {
     const modal = useModal();
@@ -63,10 +79,7 @@ const OAuthDialogImpl = NiceModal.create<OAuthDialogProps>(
       onInitError: (error) => {
         setState({
           type: 'error',
-          message:
-            error instanceof Error
-              ? error.message
-              : 'Failed to initialize OAuth flow',
+          message: getOAuthInitErrorMessage(error),
         });
       },
     });
