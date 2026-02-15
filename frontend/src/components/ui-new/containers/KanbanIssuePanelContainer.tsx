@@ -963,22 +963,6 @@ export function KanbanIssuePanelContainer() {
     });
   }, [selectedKanbanIssueId, projectId]);
 
-  const handleCreateModeLlmJudge = useCallback(async () => {
-    if (mode !== 'create') return;
-
-    const issueTitle = displayData.title.trim();
-    if (!issueTitle) return;
-
-    const { LlmJudgeDraftIssueDialog } = await import(
-      '@/components/ui-new/dialogs/LlmJudgeDraftIssueDialog'
-    );
-
-    await LlmJudgeDraftIssueDialog.show({
-      issueTitle,
-      issueDescription: displayData.description?.trim() || null,
-    });
-  }, [mode, displayData.title, displayData.description]);
-
   // Loading state
   const isLoading = projectLoading || orgLoading;
 
@@ -1018,7 +1002,6 @@ export function KanbanIssuePanelContainer() {
       onDeleteDraft={
         mode === 'create' && isCreateDraftDirty ? handleDeleteDraft : undefined
       }
-      onLlmJudge={mode === 'create' ? handleCreateModeLlmJudge : undefined}
       onCopyLink={mode === 'edit' ? handleCopyLink : undefined}
       onMoreActions={mode === 'edit' ? handleMoreActions : undefined}
       onPasteFiles={onPasteFiles}

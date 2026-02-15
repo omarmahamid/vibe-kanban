@@ -1,7 +1,7 @@
 import { useContext, useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { createHmrContext } from '@/lib/hmrContext.ts';
-import type { Repo, ExecutorProfileId } from 'shared/types';
+import type { Repo, ExecutorProfileId, TaskExecutionMode } from 'shared/types';
 import {
   useCreateModeState,
   type CreateModeInitialState,
@@ -16,6 +16,7 @@ interface LinkedIssue {
   simpleId?: string;
   title?: string;
   remoteProjectId: string;
+  taskExecutionMode?: TaskExecutionMode;
 }
 
 interface CreateModeContextValue {

@@ -64,6 +64,22 @@ pub struct TaskWithAttemptStatus {
     pub executor: String,
 }
 
+#[derive(Debug, FromRow)]
+struct TaskWithAttemptStatusRow {
+    id: Uuid,
+    project_id: Uuid,
+    title: String,
+    description: Option<String>,
+    status: TaskStatus,
+    execution_mode: TaskExecutionMode,
+    parent_workspace_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    has_in_progress_attempt: i64,
+    last_attempt_failed: i64,
+    executor: String,
+}
+
 impl std::ops::Deref for TaskWithAttemptStatus {
     type Target = Task;
     fn deref(&self) -> &Self::Target {
@@ -161,17 +177,17 @@ impl Task {
         pool: &SqlitePool,
         project_id: Uuid,
     ) -> Result<Vec<TaskWithAttemptStatus>, sqlx::Error> {
-        let records = sqlx::query!(
+        let records = sqlx::query_as::<_, TaskWithAttemptStatusRow>(
             r#"SELECT
-  t.id                            AS "id!: Uuid",
-  t.project_id                    AS "project_id!: Uuid",
+  t.id                            AS id,
+  t.project_id                    AS project_id,
   t.title,
   t.description,
-  t.status                        AS "status!: TaskStatus",
-  t.execution_mode                AS "execution_mode!: TaskExecutionMode",
-  t.parent_workspace_id           AS "parent_workspace_id: Uuid",
-  t.created_at                    AS "created_at!: DateTime<Utc>",
-  t.updated_at                    AS "updated_at!: DateTime<Utc>",
+  t.status                        AS status,
+  t.execution_mode                AS execution_mode,
+  t.parent_workspace_id           AS parent_workspace_id,
+  t.created_at                    AS created_at,
+  t.updated_at                    AS updated_at,
 
   CASE WHEN EXISTS (
     SELECT 1
@@ -182,7 +198,7 @@ impl Task {
        AND ep.status        = 'running'
        AND ep.run_reason IN ('setupscript','cleanupscript','codingagent')
      LIMIT 1
-  ) THEN 1 ELSE 0 END            AS "has_in_progress_attempt!: i64",
+  ) THEN 1 ELSE 0 END            AS has_in_progress_attempt,
 
   CASE WHEN (
     SELECT ep.status
@@ -194,7 +210,7 @@ impl Task {
      ORDER BY ep.created_at DESC
      LIMIT 1
   ) IN ('failed','killed') THEN 1 ELSE 0 END
-                                 AS "last_attempt_failed!: i64",
+                                 AS last_attempt_failed,
 
   ( SELECT s.executor
       FROM workspaces w
@@ -202,13 +218,13 @@ impl Task {
       WHERE w.task_id = t.id
      ORDER BY s.created_at DESC
       LIMIT 1
-    )                               AS "executor!: String"
+    )                               AS executor
 
 FROM tasks t
 WHERE t.project_id = $1
 ORDER BY t.created_at DESC"#,
-            project_id
         )
+        .bind(project_id)
         .fetch_all(pool)
         .await?;
 
@@ -236,36 +252,33 @@ ORDER BY t.created_at DESC"#,
     }
 
     pub async fn find_all(pool: &SqlitePool) -> Result<Vec<Self>, sqlx::Error> {
-        sqlx::query_as!(
-            Task,
-            r#"SELECT id as "id!: Uuid", project_id as "project_id!: Uuid", title, description, status as "status!: TaskStatus", execution_mode as "execution_mode!: TaskExecutionMode", parent_workspace_id as "parent_workspace_id: Uuid", created_at as "created_at!: DateTime<Utc>", updated_at as "updated_at!: DateTime<Utc>"
+        sqlx::query_as::<_, Task>(
+            r#"SELECT id, project_id, title, description, status, execution_mode, parent_workspace_id, created_at, updated_at
                FROM tasks
-               ORDER BY created_at ASC"#
+               ORDER BY created_at ASC"#,
         )
         .fetch_all(pool)
         .await
     }
 
     pub async fn find_by_id(pool: &SqlitePool, id: Uuid) -> Result<Option<Self>, sqlx::Error> {
-        sqlx::query_as!(
-            Task,
-            r#"SELECT id as "id!: Uuid", project_id as "project_id!: Uuid", title, description, status as "status!: TaskStatus", execution_mode as "execution_mode!: TaskExecutionMode", parent_workspace_id as "parent_workspace_id: Uuid", created_at as "created_at!: DateTime<Utc>", updated_at as "updated_at!: DateTime<Utc>"
+        sqlx::query_as::<_, Task>(
+            r#"SELECT id, project_id, title, description, status, execution_mode, parent_workspace_id, created_at, updated_at
                FROM tasks
                WHERE id = $1"#,
-            id
         )
+        .bind(id)
         .fetch_optional(pool)
         .await
     }
 
     pub async fn find_by_rowid(pool: &SqlitePool, rowid: i64) -> Result<Option<Self>, sqlx::Error> {
-        sqlx::query_as!(
-            Task,
-            r#"SELECT id as "id!: Uuid", project_id as "project_id!: Uuid", title, description, status as "status!: TaskStatus", execution_mode as "execution_mode!: TaskExecutionMode", parent_workspace_id as "parent_workspace_id: Uuid", created_at as "created_at!: DateTime<Utc>", updated_at as "updated_at!: DateTime<Utc>"
+        sqlx::query_as::<_, Task>(
+            r#"SELECT id, project_id, title, description, status, execution_mode, parent_workspace_id, created_at, updated_at
                FROM tasks
                WHERE rowid = $1"#,
-            rowid
         )
+        .bind(rowid)
         .fetch_optional(pool)
         .await
     }
@@ -277,19 +290,18 @@ ORDER BY t.created_at DESC"#,
     ) -> Result<Self, sqlx::Error> {
         let status = data.status.clone().unwrap_or_default();
         let execution_mode = data.execution_mode.clone();
-        sqlx::query_as!(
-            Task,
+        sqlx::query_as::<_, Task>(
             r#"INSERT INTO tasks (id, project_id, title, description, status, execution_mode, parent_workspace_id)
                VALUES ($1, $2, $3, $4, $5, $6, $7)
-               RETURNING id as "id!: Uuid", project_id as "project_id!: Uuid", title, description, status as "status!: TaskStatus", execution_mode as "execution_mode!: TaskExecutionMode", parent_workspace_id as "parent_workspace_id: Uuid", created_at as "created_at!: DateTime<Utc>", updated_at as "updated_at!: DateTime<Utc>""#,
-            task_id,
-            data.project_id,
-            data.title,
-            data.description,
-            status,
-            execution_mode,
-            data.parent_workspace_id
+               RETURNING id, project_id, title, description, status, execution_mode, parent_workspace_id, created_at, updated_at"#,
         )
+        .bind(task_id)
+        .bind(data.project_id)
+        .bind(data.title.clone())
+        .bind(data.description.clone())
+        .bind(status)
+        .bind(execution_mode)
+        .bind(data.parent_workspace_id)
         .fetch_one(pool)
         .await
     }
@@ -303,19 +315,18 @@ ORDER BY t.created_at DESC"#,
         status: TaskStatus,
         parent_workspace_id: Option<Uuid>,
     ) -> Result<Self, sqlx::Error> {
-        sqlx::query_as!(
-            Task,
+        sqlx::query_as::<_, Task>(
             r#"UPDATE tasks
                SET title = $3, description = $4, status = $5, parent_workspace_id = $6
                WHERE id = $1 AND project_id = $2
-               RETURNING id as "id!: Uuid", project_id as "project_id!: Uuid", title, description, status as "status!: TaskStatus", execution_mode as "execution_mode!: TaskExecutionMode", parent_workspace_id as "parent_workspace_id: Uuid", created_at as "created_at!: DateTime<Utc>", updated_at as "updated_at!: DateTime<Utc>""#,
-            id,
-            project_id,
-            title,
-            description,
-            status,
-            parent_workspace_id
+               RETURNING id, project_id, title, description, status, execution_mode, parent_workspace_id, created_at, updated_at"#,
         )
+        .bind(id)
+        .bind(project_id)
+        .bind(title)
+        .bind(description)
+        .bind(status)
+        .bind(parent_workspace_id)
         .fetch_one(pool)
         .await
     }
@@ -325,13 +336,11 @@ ORDER BY t.created_at DESC"#,
         id: Uuid,
         status: TaskStatus,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query!(
-            "UPDATE tasks SET status = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
-            id,
-            status
-        )
-        .execute(pool)
-        .await?;
+        sqlx::query("UPDATE tasks SET status = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1")
+            .bind(id)
+            .bind(status)
+            .execute(pool)
+            .await?;
         Ok(())
     }
 
@@ -341,11 +350,11 @@ ORDER BY t.created_at DESC"#,
         task_id: Uuid,
         parent_workspace_id: Option<Uuid>,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query!(
+        sqlx::query(
             "UPDATE tasks SET parent_workspace_id = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
-            task_id,
-            parent_workspace_id
         )
+        .bind(task_id)
+        .bind(parent_workspace_id)
         .execute(pool)
         .await?;
         Ok(())
@@ -360,10 +369,10 @@ ORDER BY t.created_at DESC"#,
     where
         E: Executor<'e, Database = Sqlite>,
     {
-        let result = sqlx::query!(
+        let result = sqlx::query(
             "UPDATE tasks SET parent_workspace_id = NULL WHERE parent_workspace_id = $1",
-            workspace_id
         )
+        .bind(workspace_id)
         .execute(executor)
         .await?;
         Ok(result.rows_affected())
@@ -373,7 +382,8 @@ ORDER BY t.created_at DESC"#,
     where
         E: Executor<'e, Database = Sqlite>,
     {
-        let result = sqlx::query!("DELETE FROM tasks WHERE id = $1", id)
+        let result = sqlx::query("DELETE FROM tasks WHERE id = $1")
+            .bind(id)
             .execute(executor)
             .await?;
         Ok(result.rows_affected())
@@ -384,14 +394,13 @@ ORDER BY t.created_at DESC"#,
         workspace_id: Uuid,
     ) -> Result<Vec<Self>, sqlx::Error> {
         // Find only child tasks that have this workspace as their parent
-        sqlx::query_as!(
-            Task,
-            r#"SELECT id as "id!: Uuid", project_id as "project_id!: Uuid", title, description, status as "status!: TaskStatus", execution_mode as "execution_mode!: TaskExecutionMode", parent_workspace_id as "parent_workspace_id: Uuid", created_at as "created_at!: DateTime<Utc>", updated_at as "updated_at!: DateTime<Utc>"
+        sqlx::query_as::<_, Task>(
+            r#"SELECT id, project_id, title, description, status, execution_mode, parent_workspace_id, created_at, updated_at
                FROM tasks
                WHERE parent_workspace_id = $1
                ORDER BY created_at DESC"#,
-            workspace_id,
         )
+        .bind(workspace_id)
         .fetch_all(pool)
         .await
     }

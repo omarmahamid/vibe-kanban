@@ -338,11 +338,6 @@ export interface JudgeTaskWithLlmRequest {
   acp_answer?: string | null;
 }
 
-export interface JudgeDraftIssueWithLlmRequest extends JudgeTaskWithLlmRequest {
-  issue_title: string;
-  issue_description?: string | null;
-}
-
 export interface JudgeTaskWithLlmResponse {
   verdict: JudgeTaskVerdict;
   score: number;
@@ -407,16 +402,6 @@ export const tasksApi = {
 };
 
 export const remoteIssuesApi = {
-  judgeDraftWithLlm: async (
-    data: JudgeDraftIssueWithLlmRequest
-  ): Promise<JudgeTaskWithLlmResponse> => {
-    const response = await makeRequest(`/api/remote/issues/llm-judge`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-    return handleApiResponse<JudgeTaskWithLlmResponse>(response);
-  },
-
   judgeWithLlm: async (
     issueId: string,
     data: JudgeTaskWithLlmRequest
