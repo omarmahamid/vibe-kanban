@@ -932,10 +932,13 @@ impl LocalContainerService {
             .as_ref()
             .filter(|dir| !dir.is_empty())
             .cloned();
+        let prompt = ctx
+            .task
+            .apply_execution_mode_to_prompt(&queued_data.message);
 
         let action_type = if let Some(info) = latest_session_info {
             ExecutorActionType::CodingAgentFollowUpRequest(CodingAgentFollowUpRequest {
-                prompt: queued_data.message.clone(),
+                prompt: prompt.clone(),
                 session_id: info.session_id,
                 reset_to_message_id: None,
                 executor_profile_id: executor_profile_id.clone(),
@@ -943,7 +946,7 @@ impl LocalContainerService {
             })
         } else {
             ExecutorActionType::CodingAgentInitialRequest(CodingAgentInitialRequest {
-                prompt: queued_data.message.clone(),
+                prompt,
                 executor_profile_id: executor_profile_id.clone(),
                 working_dir,
             })

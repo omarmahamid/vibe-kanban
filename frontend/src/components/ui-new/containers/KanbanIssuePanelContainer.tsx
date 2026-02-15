@@ -212,6 +212,7 @@ export function KanbanIssuePanelContainer() {
       assigneeIds: [...(kanbanCreateDefaultAssigneeIds ?? [])],
       tagIds: [],
       createDraftWorkspace: false,
+      executionMode: 'standard',
     }),
     [
       defaultStatusId,
@@ -367,6 +368,7 @@ export function KanbanIssuePanelContainer() {
         assigneeIds: scratchData.assignee_ids,
         tagIds: scratchData.tag_ids,
         createDraftWorkspace: scratchData.create_draft_workspace,
+        executionMode: scratchData.execution_mode ?? 'standard',
       };
     },
     [statuses, defaultStatusId]
@@ -588,6 +590,7 @@ export function KanbanIssuePanelContainer() {
       assignee_ids: createFormData.assigneeIds,
       tag_ids: createFormData.tagIds,
       create_draft_workspace: createFormData.createDraftWorkspace,
+      execution_mode: createFormData.executionMode,
       project_id: projectId,
       parent_issue_id: kanbanCreateDefaultParentIssueId ?? undefined,
     } as DraftIssueData);
@@ -793,7 +796,9 @@ export function KanbanIssuePanelContainer() {
           completed_at: null,
           parent_issue_id: kanbanCreateDefaultParentIssueId,
           parent_issue_sort_order: null,
-          extension_metadata: null,
+          extension_metadata: {
+            task_execution_mode: displayData.executionMode,
+          },
         });
 
         // Wait for the issue to be confirmed by the backend and get the synced entity

@@ -16,7 +16,7 @@ import type {
   Tag,
   PullRequestStatus,
 } from 'shared/remote-types';
-import type { OrganizationMemberWithProfile } from 'shared/types';
+import type { OrganizationMemberWithProfile, TaskExecutionMode } from 'shared/types';
 import { IssuePropertyRow } from '@/components/ui-new/views/IssuePropertyRow';
 import { IssueTagsRow } from '@/components/ui-new/views/IssueTagsRow';
 import { PrimaryButton } from '@/components/ui-new/primitives/PrimaryButton';
@@ -46,6 +46,7 @@ export interface IssueFormData {
   assigneeIds: string[];
   tagIds: string[];
   createDraftWorkspace: boolean;
+  executionMode: TaskExecutionMode;
 }
 
 export interface LinkedPullRequest {
@@ -152,6 +153,7 @@ export function KanbanIssuePanel({
 }: KanbanIssuePanelProps) {
   const { t } = useTranslation('common');
   const isCreateMode = mode === 'create';
+  const isBugAnalyzerMode = formData.executionMode === 'bug_analyzer';
   const breadcrumbTextClass =
     'min-w-0 text-sm text-normal truncate rounded-sm px-1 py-0.5 hover:bg-panel hover:text-high transition-colors';
   const creatorName =
@@ -372,6 +374,49 @@ export function KanbanIssuePanel({
         )}
 
         {/* Create Task Button (Create mode only) */}
+        {isCreateMode && (
+          <div className="px-base pb-base flex flex-col gap-half">
+            <p className="text-xs font-medium text-low">
+              {t('kanban.chooseModeLabel')}
+            </p>
+            <div className="flex items-center gap-half">
+              <button
+                type="button"
+                onClick={() => onFormChange('executionMode', 'standard')}
+                disabled={isSubmitting}
+                className={cn(
+                  'px-base py-half rounded-sm text-xs font-medium transition-colors border',
+                  formData.executionMode === 'standard'
+                    ? 'bg-brand text-brand-foreground border-brand'
+                    : 'bg-primary text-low border-border hover:text-normal hover:border-brand/60',
+                  isSubmitting && 'opacity-50 pointer-events-none'
+                )}
+              >
+                {t('kanban.modeOptions.standard')}
+              </button>
+              <button
+                type="button"
+                onClick={() => onFormChange('executionMode', 'bug_analyzer')}
+                disabled={isSubmitting}
+                className={cn(
+                  'px-base py-half rounded-sm text-xs font-medium transition-colors border',
+                  formData.executionMode === 'bug_analyzer'
+                    ? 'bg-brand text-brand-foreground border-brand'
+                    : 'bg-primary text-low border-border hover:text-normal hover:border-brand/60',
+                  isSubmitting && 'opacity-50 pointer-events-none'
+                )}
+              >
+                {t('kanban.modeOptions.bugAnalyzer')}
+              </button>
+            </div>
+            <p className="text-xs text-low">
+              {isBugAnalyzerMode
+                ? t('kanban.bugAnalyzerModeDescription')
+                : t('kanban.standardModeDescription')}
+            </p>
+          </div>
+        )}
+
         {isCreateMode && (
           <div className="px-base pb-base flex items-center gap-half">
             <PrimaryButton

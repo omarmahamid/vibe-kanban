@@ -65,6 +65,7 @@ export function createBlankCreateFormData(
     assigneeIds: [],
     tagIds: [],
     createDraftWorkspace: false,
+    executionMode: 'standard',
   };
 }
 
@@ -188,6 +189,7 @@ export function selectDisplayData({
     assigneeIds: currentAssigneeIds,
     tagIds: currentTagIds,
     createDraftWorkspace: false,
+    executionMode: 'standard',
   };
 }
 
@@ -219,6 +221,7 @@ export function selectIsCreateDraftDirty({
       createModeDefaults.tagIds
     ) ||
     state.createFormData.createDraftWorkspace !==
-      createModeDefaults.createDraftWorkspace
+      createModeDefaults.createDraftWorkspace ||
+    state.createFormData.executionMode !== createModeDefaults.executionMode
   );
 }

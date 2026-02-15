@@ -68,6 +68,7 @@ export function NoServerContent({
         title: COMPANION_INSTALL_TASK_TITLE,
         description: COMPANION_INSTALL_TASK_DESCRIPTION,
         status: null,
+        execution_mode: 'standard',
         parent_workspace_id: null,
         image_ids: null,
       },

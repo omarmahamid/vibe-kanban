@@ -260,6 +260,7 @@ export function CreateChatBoxContainer({
           title,
           description,
           status: null,
+          execution_mode: linkedIssue?.taskExecutionMode ?? 'standard',
           parent_workspace_id: null,
           image_ids: getImageIds(),
         },

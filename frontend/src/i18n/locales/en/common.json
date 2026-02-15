@@ -410,6 +410,13 @@
     "issueDescriptionPlaceholder": "Enter task description here...",
     "createDraftWorkspaceImmediately": "Create draft workspace immediately",
     "createDraftWorkspaceDescription": "Tick to automatically create a workspace",
+    "chooseModeLabel": "Choose mode",
+    "modeOptions": {
+      "standard": "Standard",
+      "bugAnalyzer": "Bug analyzer"
+    },
+    "standardModeDescription": "Normal execution mode: the agent can apply code changes.",
+    "bugAnalyzerModeDescription": "Dry-run mode: analyze bugs only and do not change code.",
     "createTask": "Create Task",
     "newIssue": "New Issue",
     "previewCodeBlock": "[Code block]",

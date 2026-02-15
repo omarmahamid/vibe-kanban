@@ -32,6 +32,8 @@ export function useProjectWorkspaceCreateDraft() {
               simple_id: initialState.linkedIssue.simpleId ?? '',
               title: initialState.linkedIssue.title ?? '',
               remote_project_id: initialState.linkedIssue.remoteProjectId,
+              task_execution_mode:
+                initialState.linkedIssue.taskExecutionMode ?? 'standard',
             }
           : null,
       };

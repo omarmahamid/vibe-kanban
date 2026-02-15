@@ -5,6 +5,7 @@ import type {
   ExecutorProfileId,
   Repo,
   RepoWithTargetBranch,
+  TaskExecutionMode,
 } from 'shared/types';
 import { ScratchType } from 'shared/types';
 import { PROJECT_ISSUES_SHAPE } from 'shared/remote-types';
@@ -24,6 +25,7 @@ interface LinkedIssue {
   simpleId?: string;
   title?: string;
   remoteProjectId: string;
+  taskExecutionMode?: TaskExecutionMode;
 }
 
 export interface CreateModeInitialState {
@@ -397,6 +399,8 @@ export function useCreateModeState({
             simple_id: state.linkedIssue.simpleId ?? '',
             title: state.linkedIssue.title ?? '',
             remote_project_id: state.linkedIssue.remoteProjectId,
+            task_execution_mode:
+              state.linkedIssue.taskExecutionMode ?? 'standard',
           }
         : null,
     });
@@ -675,6 +679,8 @@ async function initializeState({
           simpleId: scratchData.linked_issue.simple_id || undefined,
           title: scratchData.linked_issue.title || undefined,
           remoteProjectId: scratchData.linked_issue.remote_project_id,
+          taskExecutionMode:
+            scratchData.linked_issue.task_execution_mode ?? 'standard',
         };
       }
 

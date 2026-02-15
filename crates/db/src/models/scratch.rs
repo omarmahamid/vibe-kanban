@@ -7,6 +7,8 @@ use thiserror::Error;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::task::TaskExecutionMode;
+
 #[derive(Debug, Error)]
 pub enum ScratchError {
     #[error(transparent)]
@@ -91,6 +93,8 @@ pub struct DraftWorkspaceLinkedIssue {
     pub simple_id: String,
     pub title: String,
     pub remote_project_id: String,
+    #[serde(default)]
+    pub task_execution_mode: Option<TaskExecutionMode>,
 }
 
 /// Data for a draft workspace scratch (new workspace creation)
@@ -131,6 +135,8 @@ pub struct DraftIssueData {
     pub tag_ids: Vec<String>,
     #[serde(default)]
     pub create_draft_workspace: bool,
+    #[serde(default)]
+    pub execution_mode: TaskExecutionMode,
     /// The project this draft belongs to
     pub project_id: String,
     /// Parent issue ID if creating a sub-issue

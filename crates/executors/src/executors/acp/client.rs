@@ -1,4 +1,7 @@
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use agent_client_protocol::{self as acp};
 use async_trait::async_trait;
@@ -12,6 +15,10 @@ use crate::{
     executors::acp::{AcpEvent, ApprovalResponse},
 };
 
+const BUG_ANALYZER_PROMPT_SENTINEL: &str = "[[VIBEKANBAN_ANALYZE_ONLY]]";
+const BUG_ANALYZER_DENY_REASON: &str =
+    "Dry-run bug analyzer mode is active; mutating tools are blocked.";
+
 /// ACP client that handles agent-client protocol communication
 #[derive(Clone)]
 pub struct AcpClient {
@@ -19,6 +26,7 @@ pub struct AcpClient {
     approvals: Option<Arc<dyn ExecutorApprovalService>>,
     feedback_queue: Arc<Mutex<Vec<String>>>,
     cancel: CancellationToken,
+    analyze_only: Arc<AtomicBool>,
 }
 
 impl AcpClient {
@@ -33,11 +41,30 @@ impl AcpClient {
             approvals,
             feedback_queue: Arc::new(Mutex::new(Vec::new())),
             cancel,
+            analyze_only: Arc::new(AtomicBool::new(false)),
         }
     }
 
     pub fn record_user_prompt_event(&self, prompt: &str) {
+        if prompt.contains(BUG_ANALYZER_PROMPT_SENTINEL) {
+            self.analyze_only.store(true, Ordering::Relaxed);
+        }
         self.send_event(AcpEvent::User(prompt.to_string()));
+    }
+
+    fn should_auto_deny_for_bug_analyzer(&self, args: &acp::RequestPermissionRequest) -> bool {
+        if !self.analyze_only.load(Ordering::Relaxed) {
+            return false;
+        }
+
+        !matches!(
+            args.tool_call.fields.kind,
+            Some(acp::ToolKind::Read)
+                | Some(acp::ToolKind::Search)
+                | Some(acp::ToolKind::Fetch)
+                | Some(acp::ToolKind::Think)
+                | Some(acp::ToolKind::SwitchMode)
+        )
     }
 
     /// Send an event to the event channel
@@ -70,6 +97,31 @@ impl acp::Client for AcpClient {
         args: acp::RequestPermissionRequest,
     ) -> Result<acp::RequestPermissionResponse, acp::Error> {
         self.send_event(AcpEvent::RequestPermission(args.clone()));
+        let tool_call_id = args.tool_call.tool_call_id.0.to_string();
+
+        if self.should_auto_deny_for_bug_analyzer(&args) {
+            let chosen = args
+                .options
+                .iter()
+                .find(|o| matches!(o.kind, acp::PermissionOptionKind::RejectOnce));
+
+            self.send_event(AcpEvent::ApprovalResponse(ApprovalResponse {
+                tool_call_id: tool_call_id.clone(),
+                status: ApprovalStatus::Denied {
+                    reason: Some(BUG_ANALYZER_DENY_REASON.to_string()),
+                },
+            }));
+
+            let outcome = if let Some(opt) = chosen {
+                acp::RequestPermissionOutcome::Selected(acp::SelectedPermissionOutcome::new(
+                    opt.option_id.clone(),
+                ))
+            } else {
+                acp::RequestPermissionOutcome::Cancelled
+            };
+
+            return Ok(acp::RequestPermissionResponse::new(outcome));
+        }
 
         if self.approvals.is_none() {
             // Auto-approve with best available option when no approval service is configured
@@ -97,7 +149,6 @@ impl acp::Client for AcpClient {
             return Ok(acp::RequestPermissionResponse::new(outcome));
         }
 
-        let tool_call_id = args.tool_call.tool_call_id.0.to_string();
         let approval_service = self
             .approvals
             .as_ref()

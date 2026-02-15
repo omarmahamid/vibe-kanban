@@ -14,7 +14,7 @@ use db::models::{
     project_repo::ProjectRepo,
     repo::{Repo, RepoError},
     session::{CreateSession, Session},
-    task::{CreateTask, Task, TaskStatus},
+    task::{CreateTask, Task, TaskExecutionMode, TaskStatus},
     workspace::{CreateWorkspace, Workspace, WorkspaceError},
     workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo},
 };
@@ -733,6 +733,7 @@ pub async fn create_workspace_from_pr(
             payload.pr_number, payload.pr_url
         )),
         status: Some(TaskStatus::InProgress),
+        execution_mode: TaskExecutionMode::Standard,
         parent_workspace_id: None,
         image_ids: None,
     };

@@ -1,4 +1,5 @@
 import type { CreateModeInitialState } from '@/hooks/useCreateModeState';
+import type { TaskExecutionMode } from 'shared/types';
 
 interface WorkspaceDefaultsLike {
   preferredRepos?: CreateModeInitialState['preferredRepos'];
@@ -13,6 +14,19 @@ interface LinkedIssueSource {
   id: string;
   simple_id: string;
   title: string;
+  extension_metadata?: unknown;
+}
+
+export function parseIssueTaskExecutionMode(
+  extensionMetadata: unknown
+): TaskExecutionMode {
+  if (typeof extensionMetadata !== 'object' || extensionMetadata === null) {
+    return 'standard';
+  }
+
+  const mode = (extensionMetadata as Record<string, unknown>)
+    .task_execution_mode;
+  return mode === 'bug_analyzer' ? 'bug_analyzer' : 'standard';
 }
 
 export function buildWorkspaceCreatePrompt(
@@ -38,6 +52,7 @@ export function buildLinkedIssueCreateState(
     simpleId: issue.simple_id,
     title: issue.title,
     remoteProjectId: projectId,
+    taskExecutionMode: parseIssueTaskExecutionMode(issue.extension_metadata),
   };
 }
 

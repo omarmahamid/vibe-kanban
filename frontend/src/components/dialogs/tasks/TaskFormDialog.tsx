@@ -49,6 +49,7 @@ import type {
   TaskStatus,
   ExecutorProfileId,
   ImageResponse,
+  TaskExecutionMode,
 } from 'shared/types';
 
 interface Task {
@@ -57,6 +58,7 @@ interface Task {
   title: string;
   description: string | null;
   status: TaskStatus;
+  execution_mode?: TaskExecutionMode;
   created_at: string;
   updated_at: string;
 }
@@ -81,6 +83,7 @@ type TaskFormValues = {
   executorProfileId: ExecutorProfileId | null;
   repoBranches: RepoBranch[];
   autoStart: boolean;
+  executionMode: TaskExecutionMode;
 };
 
 const TaskFormDialogImpl = NiceModal.create<TaskFormDialogProps>((props) => {
@@ -136,6 +139,7 @@ const TaskFormDialogImpl = NiceModal.create<TaskFormDialogProps>((props) => {
           executorProfileId: baseProfile,
           repoBranches: defaultRepoBranches,
           autoStart: false,
+          executionMode: props.task.execution_mode ?? 'standard',
         };
 
       case 'duplicate':
@@ -146,6 +150,7 @@ const TaskFormDialogImpl = NiceModal.create<TaskFormDialogProps>((props) => {
           executorProfileId: baseProfile,
           repoBranches: defaultRepoBranches,
           autoStart: true,
+          executionMode: props.initialTask.execution_mode ?? 'standard',
         };
 
       case 'subtask':
@@ -158,6 +163,7 @@ const TaskFormDialogImpl = NiceModal.create<TaskFormDialogProps>((props) => {
           executorProfileId: baseProfile,
           repoBranches: defaultRepoBranches,
           autoStart: true,
+          executionMode: 'standard',
         };
     }
   }, [mode, props, system.config?.executor_profile, defaultRepoBranches]);
@@ -186,6 +192,7 @@ const TaskFormDialogImpl = NiceModal.create<TaskFormDialogProps>((props) => {
         title: value.title,
         description: value.description,
         status: null,
+        execution_mode: value.executionMode,
         parent_workspace_id:
           mode === 'subtask' ? props.parentTaskAttemptId : null,
         image_ids: imageIds,
@@ -604,6 +611,40 @@ const TaskFormDialogImpl = NiceModal.create<TaskFormDialogProps>((props) => {
                   </div>
                 );
               }}
+            </form.Field>
+          )}
+
+          {!editMode && (
+            <form.Field name="executionMode">
+              {(field) => (
+                <div className="space-y-2">
+                  <Label
+                    htmlFor="task-execution-mode"
+                    className="text-sm font-medium"
+                  >
+                    {t('taskFormDialog.modeLabel')}
+                  </Label>
+                  <Select
+                    value={field.state.value}
+                    onValueChange={(value) =>
+                      field.handleChange(value as TaskExecutionMode)
+                    }
+                    disabled={isSubmitting}
+                  >
+                    <SelectTrigger id="task-execution-mode">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="standard">
+                        {t('taskFormDialog.modeOptions.standard')}
+                      </SelectItem>
+                      <SelectItem value="bug_analyzer">
+                        {t('taskFormDialog.modeOptions.bugAnalyzer')}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
             </form.Field>
           )}
 
