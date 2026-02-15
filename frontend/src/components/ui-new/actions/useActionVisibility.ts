@@ -14,7 +14,10 @@ import { useShape } from '@/lib/electric/hooks';
 import { useExecutionProcessesContext } from '@/contexts/ExecutionProcessesContext';
 import { useLogsPanel } from '@/contexts/LogsPanelContext';
 import { useAuth } from '@/hooks/auth/useAuth';
-import { PROJECT_ISSUES_SHAPE } from 'shared/remote-types';
+import {
+  PROJECT_ISSUES_SHAPE,
+  PROJECT_PROJECT_STATUSES_SHAPE,
+} from 'shared/remote-types';
 import type { Workspace, Merge } from 'shared/types';
 import type {
   ActionVisibilityContext,
@@ -61,7 +64,7 @@ export function useActionVisibilityContext(
     [optionIssueIds, routeIssueId]
   );
   const hasSelectedKanbanIssue = effectiveIssueIds.length > 0;
-  const shouldResolveSelectedIssueParent =
+  const shouldResolveSelectedIssueDetails =
     !!effectiveProjectId && effectiveIssueIds.length === 1;
 
   const projectIssuesParams = useMemo(
@@ -72,16 +75,39 @@ export function useActionVisibilityContext(
     PROJECT_ISSUES_SHAPE,
     projectIssuesParams,
     {
-      enabled: shouldResolveSelectedIssueParent,
+      enabled: shouldResolveSelectedIssueDetails,
+    }
+  );
+  const { data: projectStatuses } = useShape(
+    PROJECT_PROJECT_STATUSES_SHAPE,
+    projectIssuesParams,
+    {
+      enabled: shouldResolveSelectedIssueDetails,
     }
   );
   const hasSelectedKanbanIssueParent = useMemo(() => {
-    if (!shouldResolveSelectedIssueParent) return false;
+    if (!shouldResolveSelectedIssueDetails) return false;
     const selectedIssue = projectIssues.find(
       (issue) => issue.id === effectiveIssueIds[0]
     );
     return !!selectedIssue?.parent_issue_id;
-  }, [shouldResolveSelectedIssueParent, projectIssues, effectiveIssueIds]);
+  }, [shouldResolveSelectedIssueDetails, projectIssues, effectiveIssueIds]);
+  const selectedKanbanIssueStatusName = useMemo(() => {
+    if (!shouldResolveSelectedIssueDetails) return null;
+    const selectedIssue = projectIssues.find(
+      (issue) => issue.id === effectiveIssueIds[0]
+    );
+    if (!selectedIssue) return null;
+    const selectedStatus = projectStatuses.find(
+      (status) => status.id === selectedIssue.status_id
+    );
+    return selectedStatus?.name ?? null;
+  }, [
+    shouldResolveSelectedIssueDetails,
+    projectIssues,
+    projectStatuses,
+    effectiveIssueIds,
+  ]);
 
   // Derive layoutMode from current route instead of persisted state
   const location = useLocation();
@@ -148,6 +174,7 @@ export function useActionVisibilityContext(
       logsPanelContent,
       hasSelectedKanbanIssue,
       hasSelectedKanbanIssueParent,
+      selectedKanbanIssueStatusName,
       isCreatingIssue: kanbanCreateMode,
       isSignedIn,
     };
@@ -172,6 +199,7 @@ export function useActionVisibilityContext(
     logsPanelContent,
     hasSelectedKanbanIssue,
     hasSelectedKanbanIssueParent,
+    selectedKanbanIssueStatusName,
     kanbanCreateMode,
     isSignedIn,
   ]);

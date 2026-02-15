@@ -373,8 +373,9 @@ async fn latest_acp_summary_for_task(
     }))
 }
 
-async fn call_llm_judge(
-    task: &Task,
+pub(crate) async fn call_llm_judge_with_context(
+    context_title: &str,
+    context_description: Option<&str>,
     expected_answer: &str,
     acp_answer: &str,
 ) -> Result<JudgeTaskResponse, ApiError> {
@@ -392,10 +393,10 @@ Return JSON only (no markdown fences) with:
   "incorrect_points": string[]
 }"#;
 
-    let task_description = task.description.as_deref().unwrap_or("(none)");
+    let task_description = context_description.unwrap_or("(none)");
     let user_prompt = format!(
         "Task title:\n{}\n\nTask description:\n{}\n\nExpected answer:\n{}\n\nACP answer:\n{}\n\nJudge strictly against the expected answer.",
-        task.title, task_description, expected_answer, acp_answer
+        context_title, task_description, expected_answer, acp_answer
     );
 
     let payload = AzureChatCompletionsRequest {
@@ -548,7 +549,13 @@ pub async fn judge_task_with_llm(
             })?
     };
 
-    let response = call_llm_judge(&task, &expected_answer, &acp_answer).await?;
+    let response = call_llm_judge_with_context(
+        &task.title,
+        task.description.as_deref(),
+        &expected_answer,
+        &acp_answer,
+    )
+    .await?;
     Ok(ResponseJson(ApiResponse::success(response)))
 }
 

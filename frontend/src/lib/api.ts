@@ -401,6 +401,22 @@ export const tasksApi = {
   },
 };
 
+export const remoteIssuesApi = {
+  judgeWithLlm: async (
+    issueId: string,
+    data: JudgeTaskWithLlmRequest
+  ): Promise<JudgeTaskWithLlmResponse> => {
+    const response = await makeRequest(
+      `/api/remote/issues/${issueId}/llm-judge`,
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }
+    );
+    return handleApiResponse<JudgeTaskWithLlmResponse>(response);
+  },
+};
+
 // Sessions API
 export const sessionsApi = {
   getByWorkspace: async (workspaceId: string): Promise<Session[]> => {

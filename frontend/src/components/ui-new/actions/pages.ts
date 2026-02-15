@@ -238,6 +238,7 @@ export const Pages: Record<StaticPageId, CommandBarPage> = {
         items: [
           { type: 'action', action: Actions.CreateIssue },
           { type: 'action', action: Actions.ChangeIssueStatus },
+          { type: 'action', action: Actions.JudgeIssueWithLlm },
           { type: 'action', action: Actions.ChangeNewIssueStatus },
           { type: 'action', action: Actions.ChangePriority },
           { type: 'action', action: Actions.ChangeNewIssuePriority },
