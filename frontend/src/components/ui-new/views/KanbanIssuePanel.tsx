@@ -87,6 +87,7 @@ export interface KanbanIssuePanelProps {
   onSubmit: () => void;
   onCmdEnterSubmit?: () => void;
   onDeleteDraft?: () => void;
+  onLlmJudge?: () => void;
 
   // Tag create callback - returns the new tag ID
   onCreateTag?: (data: { name: string; color: string }) => string;
@@ -138,6 +139,7 @@ export function KanbanIssuePanel({
   onSubmit,
   onCmdEnterSubmit,
   onDeleteDraft,
+  onLlmJudge,
   onCreateTag,
   isSubmitting,
   descriptionSaveStatus,
@@ -419,6 +421,14 @@ export function KanbanIssuePanel({
 
         {isCreateMode && (
           <div className="px-base pb-base flex items-center gap-half">
+            {onLlmJudge && (
+              <PrimaryButton
+                value={t('tasks:actionsMenu.llmJudge', 'LLM Judge')}
+                onClick={onLlmJudge}
+                disabled={isSubmitting || !formData.title.trim()}
+                variant="tertiary"
+              />
+            )}
             <PrimaryButton
               value={t('kanban.createTask')}
               onClick={onSubmit}

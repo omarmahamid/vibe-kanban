@@ -5,7 +5,7 @@ use axum::{
     Router,
     extract::{Json, Path, Query, State},
     response::Json as ResponseJson,
-    routing::get,
+    routing::{get, post},
 };
 use serde::Deserialize;
 use utils::response::ApiResponse;
@@ -22,17 +22,25 @@ pub struct ListIssuesQuery {
     pub project_id: Uuid,
 }
 
+#[derive(Debug, Deserialize)]
+struct JudgeDraftIssueRequest {
+    issue_title: String,
+    #[serde(default)]
+    issue_description: Option<String>,
+    expected_answer: String,
+    #[serde(default)]
+    acp_answer: Option<String>,
+}
+
 pub fn router() -> Router<DeploymentImpl> {
     Router::new()
         .route("/issues", get(list_issues).post(create_issue))
+        .route("/issues/llm-judge", post(judge_draft_issue_with_llm))
         .route(
             "/issues/{issue_id}",
             get(get_issue).patch(update_issue).delete(delete_issue),
         )
-        .route(
-            "/issues/{issue_id}/llm-judge",
-            axum::routing::post(judge_issue_with_llm),
-        )
+        .route("/issues/{issue_id}/llm-judge", post(judge_issue_with_llm))
 }
 
 async fn list_issues(
@@ -111,6 +119,48 @@ async fn judge_issue_with_llm(
     let response = call_llm_judge_with_context(
         &issue.title,
         issue.description.as_deref(),
+        &expected_answer,
+        &acp_answer,
+    )
+    .await?;
+
+    Ok(ResponseJson(ApiResponse::success(response)))
+}
+
+async fn judge_draft_issue_with_llm(
+    Json(payload): Json<JudgeDraftIssueRequest>,
+) -> Result<ResponseJson<ApiResponse<JudgeTaskResponse>>, ApiError> {
+    let issue_title = payload.issue_title.trim().to_string();
+    if issue_title.is_empty() {
+        return Err(ApiError::BadRequest(
+            "Issue title is required for draft issue LLM judging.".to_string(),
+        ));
+    }
+
+    let expected_answer = payload.expected_answer.trim().to_string();
+    if expected_answer.is_empty() {
+        return Err(ApiError::BadRequest(
+            "Expected answer is required for LLM judge.".to_string(),
+        ));
+    }
+
+    let acp_answer = payload
+        .acp_answer
+        .as_deref()
+        .map(str::trim)
+        .filter(|answer| !answer.is_empty())
+        .ok_or_else(|| ApiError::BadRequest("ACP answer is required for LLM judge.".to_string()))?
+        .to_string();
+
+    let issue_description = payload
+        .issue_description
+        .as_deref()
+        .map(str::trim)
+        .filter(|description| !description.is_empty());
+
+    let response = call_llm_judge_with_context(
+        &issue_title,
+        issue_description,
         &expected_answer,
         &acp_answer,
     )
